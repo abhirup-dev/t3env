@@ -4,8 +4,5 @@
     { "key": "laptop", "label": "Laptop", "node": "my-laptop" },
     { "key": "vps", "label": "VPS", "node": "vps", "ssh": "vps" },
     { "key": "desktop", "label": "Desktop", "node": "desktop", "ssh": "me@desktop", "baseDir": "~/.t3-remote" }
-  ],
-  "devices": [
-    { "key": "phone", "label": "Phone", "node": "my-phone" }
   ]
 }

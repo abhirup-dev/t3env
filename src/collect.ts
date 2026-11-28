@@ -13,11 +13,20 @@ export type ServerState = {
   version?: string;
 };
 export type Machine = { key: string; label: string; node: string; os: string | null; online: boolean | null; server: boolean };
-export type Link = { from: string; to: string; toLabel: string; status: string; expiresAt: string | null; lastReachedAt: string | null; lastError: string | null };
+export type Link = {
+  from: string;
+  to: string;
+  toLabel: string;
+  status: string;
+  access: string | null;
+  expiresAt: string | null;
+  lastReachedAt: string | null;
+  lastError: string | null;
+};
 export type Snapshot = { version: 1; generatedAt: string; machines: Machine[]; servers: ServerState[]; sessions: Session[]; links: Link[] };
 
-type RawLink = { environmentId: string; label: string; status: string; expiresAt?: string; lastReachedAt?: string; lastError?: string | null };
-type Peer = { ips: string[]; online: boolean; os: string };
+type RawLink = { environmentId: string; label: string; status: string; access?: string; expiresAt?: string; lastReachedAt?: string; lastError?: string | null };
+type Peer = { name: string; host: string; ips: string[]; online: boolean; os: string };
 
 export async function sh(argv: string[], timeoutMs = 20_000): Promise<string> {
   const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
@@ -32,7 +41,8 @@ export async function tailscale(): Promise<{ self: string; peers: Map<string, Pe
   const status = JSON.parse(await sh(["tailscale", "status", "--json"]));
   const peers = new Map<string, Peer>();
   for (const p of [status.Self, ...Object.values(status.Peer ?? {})] as any[]) {
-    peers.set(String(p.DNSName).split(".")[0]!.toLowerCase(), { ips: p.TailscaleIPs ?? [], online: !!p.Online, os: p.OS ?? "" });
+    const name = String(p.DNSName).split(".")[0]!.toLowerCase();
+    peers.set(name, { name, host: p.HostName || name, ips: p.TailscaleIPs ?? [], online: !!p.Online, os: p.OS ?? "" });
   }
   return { self: String(status.Self.DNSName).split(".")[0]!.toLowerCase(), peers };
 }
@@ -46,10 +56,15 @@ export function t3Argv(server: Server, args: string, local: boolean): string[] {
 export async function snapshot(config: Config): Promise<Snapshot> {
   const ts = await tailscale();
   const node = (n: string) => n.toLowerCase();
-  const machines: Machine[] = [
-    ...config.servers.map((s) => ({ ...s, server: true })),
-    ...config.devices.map((d) => ({ ...d, server: false })),
-  ].map((m) => {
+  // Servers come from the config; every other tailnet device is a possible client, named by Tailscale unless the
+  // config renames it.
+  const named = [...config.servers.map((s) => ({ ...s, server: true })), ...config.devices.map((d) => ({ ...d, server: false }))];
+  const taken = new Set(named.map((m) => node(m.node)));
+  const everyone = [
+    ...named,
+    ...[...ts.peers.values()].filter((p) => !taken.has(p.name)).map((p) => ({ key: p.name, label: p.host, node: p.name, server: false })),
+  ];
+  const all: Machine[] = everyone.map((m) => {
     const peer = ts.peers.get(node(m.node));
     return { key: m.key, label: m.label, node: m.node, os: peer?.os || null, online: peer ? peer.online : null, server: m.server };
   });
@@ -74,25 +89,29 @@ export async function snapshot(config: Config): Promise<Snapshot> {
   );
 
   const lookup: Lookup = { ip: new Map(), env: new Map(), os: new Map() };
-  for (const m of machines) {
+  for (const m of all) {
     for (const ip of ts.peers.get(node(m.node))?.ips ?? []) lookup.ip.set(ip, m.key);
     lookup.env.set(node(m.node), m.key);
     if (m.os) lookup.os.set(m.os.toLowerCase(), [...(lookup.os.get(m.os.toLowerCase()) ?? []), m.key]);
   }
   for (const r of raw) if (r.state.envLabel) lookup.env.set(r.state.envLabel.toLowerCase(), r.state.key);
 
+  const sessions = byActivity(raw.flatMap((r) => classify(r.state.key, r.sessions, lookup)));
+  const seen = new Set(sessions.map((s) => s.device));
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
-    machines,
+    // the servers, plus only the tailnet devices some session comes from
+    machines: all.filter((m) => m.server || seen.has(m.key)),
     servers: raw.map((r) => r.state),
-    sessions: byActivity(raw.flatMap((r) => classify(r.state.key, r.sessions, lookup))),
+    sessions,
     links: raw.flatMap((r) =>
       r.links.map((l) => ({
         from: r.state.key,
         to: lookup.env.get(l.label.toLowerCase()) ?? `?${l.label}`,
         toLabel: l.label,
         status: l.status,
+        access: l.access ?? null,
         expiresAt: l.expiresAt ?? null,
         lastReachedAt: l.lastReachedAt ?? null,
         lastError: l.lastError ?? null,

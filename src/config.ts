@@ -12,7 +12,8 @@ export type Server = {
   port?: number; // HTTPS port tailscale serve exposes the web app on; default 8443
 };
 
-/** A tailnet device that connects to servers but runs none (a phone, a tablet). */
+/** Optional: rename a tailnet device that connects but runs no server. Without an entry, a device is named by
+ *  Tailscale (its host name) and keyed by its Tailscale machine name. */
 export type Device = { key: string; label: string; node: string };
 
 export type Config = { tailnet: string; servers: Server[]; devices: Device[] };

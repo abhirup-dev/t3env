@@ -11,8 +11,10 @@ const HELP = `t3env: every T3 Code server you run, who is paired, and what expir
   t3env snapshot [--out PATH]          collect now and write the token-free snapshot JSON (${SNAPSHOT_PATH})
   t3env pair SERVER [--label L] [--ttl 30m]
                                        mint a one-time pairing link for SERVER's web app (prints a secret)
-  t3env serve [--port 4790] [--every 3600]
-                                       dashboard + /api/snapshot; refreshes and rewrites the snapshot file
+  t3env serve [--port 4790] [--every 3600] [--host 127.0.0.1] [--from URL]
+                                       dashboard (/), overview diagram (/overview) and /api/snapshot; refreshes and
+                                       rewrites the snapshot file. --from pulls another t3env's snapshot instead of
+                                       collecting (no config needed); --every defaults to 300 then
 
 Config: ~/.config/t3env/config.json (see config.example.json), or T3ENV_CONFIG.`;
 
@@ -35,12 +37,25 @@ async function main(argv: string[]) {
       label: { type: "string", default: "t3env pairing" },
       ttl: { type: "string", default: "30m" },
       port: { type: "string", default: "4790" },
-      every: { type: "string", default: "3600" },
+      every: { type: "string" },
+      host: { type: "string", default: "127.0.0.1" },
+      from: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
   const [command, arg] = positionals;
   if (!command || values.help) return console.log(HELP);
+  if (command === "serve") {
+    const { serve } = await import("./serve");
+    const from = values.from;
+    return serve({
+      config: from ? undefined : await loadConfig(),
+      from,
+      port: Number(values.port),
+      everySec: Number(values.every ?? (from ? 300 : 3600)),
+      host: values.host!,
+    });
+  }
   const config = await loadConfig();
 
   if (command === "status" || command === "snapshot") {
@@ -74,10 +89,6 @@ async function main(argv: string[]) {
     return console.log(link);
   }
 
-  if (command === "serve") {
-    const { serve } = await import("./serve");
-    return serve(config, Number(values.port), Number(values.every));
-  }
   throw new Error(`unknown command "${command}"\n\n${HELP}`);
 }
 
