@@ -1,0 +1,58 @@
+# t3env
+
+One view of every T3 Code server you run across your machines: which
+devices and clients are paired with each one, and which sessions expire next.
+
+- **CLI** collects sessions (`t3 auth session list`) and server-to-server links (`t3 environment list`) from each
+  server, locally or over ssh, and works out which device each session comes from.
+- **Dashboard** (`t3env serve`) shows a device × server matrix, upcoming expiries and link health. It refreshes
+  hourly and on demand, and writes the same snapshot JSON the CLI does.
+
+Nothing it stores or serves contains a token. `t3env pair` is the one command that prints a secret.
+
+## Use
+
+```sh
+bun install
+cp config.example.json ~/.config/t3env/config.json   # then describe your machines
+bun src/cli.ts status            # server state + sessions expiring within 7 days
+bun src/cli.ts snapshot          # write ~/.local/state/t3env/snapshot.json
+bun src/cli.ts pair vps --label "Laptop Firefox"   # one-time pairing link for vps's web app
+bun src/cli.ts serve --port 4790 # dashboard on 127.0.0.1:4790
+```
+
+Requirements: Bun, the `tailscale` CLI, and ssh access to each remote server (`ssh` in the config). Servers whose
+Tailscale node is offline show as `offline`, not as errors.
+
+## Config
+
+`~/.config/t3env/config.json` (or `T3ENV_CONFIG`):
+
+| Field | Meaning |
+|---|---|
+| `tailnet` | your tailnet domain, e.g. `example.ts.net` |
+| `servers[]` | `key`, `label`, `node` (Tailscale name); `ssh` for remote ones; `baseDir`/`t3` when T3 is not in `~/.t3` / `~/.local/bin/t3`; `port` if the web app is not on 8443 |
+| `devices[]` | tailnet devices that only connect (phones, tablets): `key`, `label`, `node` |
+
+## How a session gets its device
+
+T3 records the client's IP, but anything that arrives through `tailscale serve` shows as `127.0.0.1`. So, in order:
+
+1. a tailnet IP → that machine (`ip`);
+2. a T3 server link labelled `T3 Code · <environment>` → that server (`peer`);
+3. an agent token on loopback → the server itself (`local`, a guess);
+4. the client's OS, when exactly one configured machine runs it (`os`, a guess);
+5. otherwise unknown (`none`), e.g. `?Android` when several Android devices exist.
+
+## Snapshot schema (v1)
+
+`{ version, generatedAt, machines[], servers[], sessions[], links[] }`
+
+- `machines`: `{ key, label, node, os, online, server }`
+- `servers`: `{ key, label, url, state: ok|offline|unprobed|error, error?, envLabel?, version? }`
+- `sessions`: `{ server, device, deviceBy, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, connected, issuedAt, expiresAt, lastUsedAt }`
+- `links`: `{ from, to, toLabel, status, expiresAt, lastReachedAt, lastError }`
+
+## License
+
+MIT

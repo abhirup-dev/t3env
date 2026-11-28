@@ -1,0 +1,90 @@
+// Turns T3's raw session records into "which device, which client" rows. Pure; tested in test/.
+
+export type RawSession = {
+  sessionId: string;
+  method: string;
+  subject?: string;
+  client?: { label?: string | null; ipAddress?: string; userAgent?: string; deviceType?: string; os?: string | null; browser?: string | null };
+  connected?: boolean;
+  issuedAt?: string;
+  expiresAt?: string;
+  lastConnectedAt?: string;
+};
+
+export type Kind = "browser" | "desktop-app" | "mobile-app" | "peer" | "agent" | "token";
+/** How the device was worked out: a tailnet IP, a T3 server's link label, a local agent on loopback,
+ *  the client's OS, or not at all. "local" and "os" are guesses. */
+export type DeviceBy = "ip" | "peer" | "local" | "os" | "none";
+
+export type Session = {
+  server: string;
+  device: string;
+  deviceBy: DeviceBy;
+  kind: Kind;
+  client: string;
+  label: string | null;
+  method: string;
+  sessionId: string;
+  connected: boolean;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+};
+
+export type Lookup = {
+  /** tailnet IP -> machine key */
+  ip: Map<string, string>;
+  /** lower-cased T3 environment label (e.g. "my-laptop") -> server key */
+  env: Map<string, string>;
+  /** lower-cased OS -> machine keys with that OS */
+  os: Map<string, string[]>;
+};
+
+const PEER = "T3 Code · ";
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+export function kindOf(s: RawSession): { kind: Kind; client: string } {
+  const c = s.client ?? {};
+  const label = c.label ?? null;
+  if (s.method === "browser-session-cookie") return { kind: "browser", client: c.browser ?? "Browser" };
+  if (label?.startsWith(PEER)) return { kind: "peer", client: "T3 server link" };
+  if (c.browser === "Electron" || s.method === "dpop-access-token") return { kind: "desktop-app", client: "T3 desktop app" };
+  if (c.deviceType === "mobile" || /android|ios/i.test(c.os ?? "")) return { kind: "mobile-app", client: `T3 ${c.os ?? "mobile"} app` };
+  if (s.subject === "mcp-client" || c.deviceType === "bot") return { kind: "agent", client: label ?? "agent" };
+  return { kind: "token", client: label ?? "unlabeled token" };
+}
+
+export function deviceOf(server: string, s: RawSession, lookup: Lookup): { device: string; deviceBy: DeviceBy } {
+  const c = s.client ?? {};
+  const ip = c.ipAddress ?? "";
+  // Through `tailscale serve` T3 sees 127.0.0.1, so only a real tailnet IP identifies the device.
+  const byIp = lookup.ip.get(ip);
+  if (byIp) return { device: byIp, deviceBy: "ip" };
+  if (c.label?.startsWith(PEER)) {
+    const peer = lookup.env.get(c.label.slice(PEER.length).toLowerCase());
+    if (peer) return { device: peer, deviceBy: "peer" };
+  }
+  // An agent token on loopback with no other clue is almost always a local process (mcporter, Hermes).
+  if (LOOPBACK.has(ip) && (s.subject === "mcp-client" || c.deviceType === "bot") && !c.os) return { device: server, deviceBy: "local" };
+  const os = (c.os ?? "").toLowerCase();
+  if (os) {
+    const same = lookup.os.get(os) ?? [];
+    return same.length === 1 ? { device: same[0]!, deviceBy: "os" } : { device: `?${c.os}`, deviceBy: "none" };
+  }
+  return { device: LOOPBACK.has(ip) || !ip ? "?" : `?${ip}`, deviceBy: "none" };
+}
+
+export function classify(server: string, raw: RawSession[], lookup: Lookup): Session[] {
+  return raw.map((s) => ({
+    server,
+    ...deviceOf(server, s, lookup),
+    ...kindOf(s),
+    label: s.client?.label ?? null,
+    method: s.method,
+    sessionId: s.sessionId,
+    connected: !!s.connected,
+    issuedAt: s.issuedAt ?? null,
+    expiresAt: s.expiresAt ?? null,
+    lastUsedAt: s.lastConnectedAt ?? null,
+  }));
+}
