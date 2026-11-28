@@ -62,7 +62,7 @@
     <span><span class="days ok">30d</span> days until the session expires</span>
     <span><span class="days warn">5d</span> within 7 days</span>
     <span><span class="days bad">1d</span> within 2 days</span>
-    <span><span class="chip inferred" style="display:inline-flex">guess</span> device inferred (OS, or a local agent)</span>
+    <span><span class="chip inferred" style="display:inline-flex">guess</span> device inferred (OS, local agent, or used at the same moment as a known one)</span>
   </div>
   <h2>Expiring within 7 days</h2>
   <div class="scroll"><table class="list" id="due"></table></div>
@@ -110,7 +110,7 @@ function render({ snapshot: s, refreshing, lastError }) {
       const chips = [...groups.values()].sort((a, b) => a.kind.localeCompare(b.kind)).map((g) => {
         const sub = g.label && g.label !== g.client ? `<span class="sub">${esc(g.label)}</span>` : "";
         const tip = `${g.label ?? "unlabeled"} · ${g.method}\nlast used ${when(g.lastUsedAt)}\nexpires ${when(g.soonest)}\ndevice from ${g.deviceBy}${g.count > 1 ? `\n${g.count} sessions` : ""}`;
-        return `<div class="chip ${g.deviceBy === "os" || g.deviceBy === "local" ? "inferred" : ""}" title="${esc(tip)}">
+        return `<div class="chip ${["os", "local", "activity"].includes(g.deviceBy) ? "inferred" : ""}" title="${esc(tip)}">
           <span class="name"><span class="kind">${KIND[g.kind]}</span> ${esc(g.client)}${g.count > 1 ? ` ×${g.count}` : ""} ${sub}</span>${daysBadge(g.soonest)}</div>`;
       }).join("");
       return `<td class="${dev === sv.key ? "self" : ""}"><div class="chips">${chips || '<span class="empty">—</span>'}</div></td>`;

@@ -13,8 +13,9 @@ export type RawSession = {
 
 export type Kind = "browser" | "desktop-app" | "mobile-app" | "peer" | "agent" | "token";
 /** How the device was worked out: a tailnet IP, a T3 server's link label, a local agent on loopback,
- *  the client's OS, or not at all. "local" and "os" are guesses. */
-export type DeviceBy = "ip" | "peer" | "local" | "os" | "none";
+ *  the client's OS, activity at the same moment as a known session, or not at all.
+ *  "local", "os" and "activity" are guesses. */
+export type DeviceBy = "ip" | "peer" | "local" | "os" | "activity" | "none";
 
 export type Session = {
   server: string;
@@ -87,4 +88,18 @@ export function classify(server: string, raw: RawSession[], lookup: Lookup): Ses
     expiresAt: s.expiresAt ?? null,
     lastUsedAt: s.lastConnectedAt ?? null,
   }));
+}
+
+/** A client polling several servers touches them within seconds: give an unknown session the device of an
+ *  identified session of the same kind used at (nearly) the same moment, if exactly one device matches. */
+export function byActivity(sessions: Session[], windowMs = 5_000): Session[] {
+  const known = sessions.filter((s) => !s.device.startsWith("?") && s.lastUsedAt);
+  return sessions.map((s) => {
+    if (s.deviceBy !== "none" || !s.lastUsedAt) return s;
+    const t = Date.parse(s.lastUsedAt);
+    const devices = new Set(
+      known.filter((k) => k.kind === s.kind && k.server !== s.server && Math.abs(Date.parse(k.lastUsedAt!) - t) <= windowMs).map((k) => k.device),
+    );
+    return devices.size === 1 ? { ...s, device: [...devices][0]!, deviceBy: "activity" } : s;
+  });
 }

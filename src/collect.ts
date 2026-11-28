@@ -1,4 +1,4 @@
-import { classify, type Lookup, type RawSession, type Session } from "./classify";
+import { byActivity, classify, type Lookup, type RawSession, type Session } from "./classify";
 import { webUrl, type Config, type Server } from "./config";
 
 export type ServerState = {
@@ -86,7 +86,7 @@ export async function snapshot(config: Config): Promise<Snapshot> {
     generatedAt: new Date().toISOString(),
     machines,
     servers: raw.map((r) => r.state),
-    sessions: raw.flatMap((r) => classify(r.state.key, r.sessions, lookup)),
+    sessions: byActivity(raw.flatMap((r) => classify(r.state.key, r.sessions, lookup))),
     links: raw.flatMap((r) =>
       r.links.map((l) => ({
         from: r.state.key,

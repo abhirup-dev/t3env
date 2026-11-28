@@ -42,7 +42,9 @@ T3 records the client's IP, but anything that arrives through `tailscale serve` 
 2. a T3 server link labelled `T3 Code · <environment>` → that server (`peer`);
 3. an agent token on loopback → the server itself (`local`, a guess);
 4. the client's OS, when exactly one configured machine runs it (`os`, a guess);
-5. otherwise unknown (`none`), e.g. `?Android` when several Android devices exist.
+5. a session of the same kind on another server, identified and used within 5 seconds of this one → that
+   device (`activity`, a guess: one client polling several servers);
+6. otherwise unknown (`none`), e.g. `?Android` when several Android devices exist.
 
 ## Snapshot schema (v1)
 
@@ -50,7 +52,7 @@ T3 records the client's IP, but anything that arrives through `tailscale serve` 
 
 - `machines`: `{ key, label, node, os, online, server }`
 - `servers`: `{ key, label, url, state: ok|offline|unprobed|error, error?, envLabel?, version? }`
-- `sessions`: `{ server, device, deviceBy, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, connected, issuedAt, expiresAt, lastUsedAt }`
+- `sessions`: `{ server, device, deviceBy: ip|peer|local|os|activity|none, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, connected, issuedAt, expiresAt, lastUsedAt }`
 - `links`: `{ from, to, toLabel, status, expiresAt, lastReachedAt, lastError }`
 
 ## License

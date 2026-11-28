@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { classify, type Lookup, type RawSession } from "../src/classify";
+import { byActivity, classify, type Lookup, type RawSession } from "../src/classify";
 
 const lookup: Lookup = {
   ip: new Map([["100.0.0.1", "mac"], ["100.0.0.2", "vps"]]),
@@ -30,4 +30,14 @@ test("agents on the server itself and unlabeled proxy tokens", () => {
   expect(one(s("bearer-access-token", { ipAddress: "127.0.0.1", label: "mcporter (t3)" }, "mcp-client"))).toEqual({ device: "vps", deviceBy: "local", kind: "agent", client: "mcporter (t3)" });
   expect(one(s("bearer-access-token", { ipAddress: "100.0.0.2", label: "Hermes Agent", deviceType: "bot" }, "mcp-client"))).toEqual({ device: "vps", deviceBy: "ip", kind: "agent", client: "Hermes Agent" });
   expect(one(s("bearer-access-token", { ipAddress: "127.0.0.1", deviceType: "unknown" }))).toEqual({ device: "?", deviceBy: "none", kind: "token", client: "unlabeled token" });
+});
+
+test("an unknown session takes the device of a same-kind session used at the same moment", () => {
+  const base = { kind: "mobile-app" as const, client: "T3 Android app", label: null, method: "bearer-access-token", sessionId: "x", connected: false, issuedAt: null, expiresAt: null };
+  const out = byActivity([
+    { ...base, server: "mac", device: "phone", deviceBy: "ip", lastUsedAt: "2026-11-28T08:51:32.360Z" },
+    { ...base, server: "vps", device: "?Android", deviceBy: "none", lastUsedAt: "2026-11-28T08:51:31.470Z" },
+    { ...base, server: "mojvm", device: "?Android", deviceBy: "none", lastUsedAt: "2026-11-28T07:00:00.000Z" },
+  ]);
+  expect(out.map((s) => [s.device, s.deviceBy])).toEqual([["phone", "ip"], ["phone", "activity"], ["?Android", "none"]]);
 });
