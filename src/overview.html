@@ -185,7 +185,7 @@ function lanes(s, name, col) {
     g += `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="var(--line)"/>`;
     g += `<text x="0" y="${y + 4}" font-size="13" font-weight="600" ${off ? 'class="mut"' : ""}>${esc(sv.label)}</text>`;
     // an unreachable machine keeps its last read: its marks stay, with that read's age beside the lane
-    if (off) g += `<text x="${x0 + 10}" y="${y - 30}" font-size="10" class="mut" style="fill:${sv.state === "error" ? "var(--bad)" : "var(--muted)"}">${esc(laneNote(sv))}</text>`;
+    if (off) g += `<text x="${x0 + 10}" y="${y + 18}" font-size="10" class="mut" style="fill:${sv.state === "error" ? "var(--bad)" : "var(--muted)"}">${esc(laneNote(sv))}</text>`;
     const placed = [];
     for (const c of all.filter((c) => c.server === sv.key).sort((a, b) => a.left - b.left)) {
       const x = X(c.left);
