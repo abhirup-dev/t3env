@@ -228,9 +228,8 @@ function network(s, name, osCol) {
   const nodeCol = (k) => osCol[(s.machines.find((m) => m.key === k)?.os ?? "").toLowerCase()] ?? "#9aa0a6";
 
   const linkState = (l) => {
-    if (l.status !== "reachable") return { st: "bad", label: l.status, dash: "1 5" };
-    const age = l.lastReachedAt ? (NOW - Date.parse(l.lastReachedAt)) / 864e5 : Infinity;
-    if (age > 3 || l.lastError) return { st: "warn", label: `stale · last reached ${ago(l.lastReachedAt) ?? "never"}`, dash: "7 5" };
+    if (l.health === "unreachable") return { st: "bad", label: l.status, dash: "1 5" };
+    if (l.health === "stale") return { st: "warn", label: `stale · last reached ${ago(l.lastReachedAt) ?? "never"}`, dash: "7 5" };
     return { st: "ok", label: `reachable · last reached ${ago(l.lastReachedAt)}`, dash: "" };
   };
   const counts = { ok: 0, warn: 0, bad: 0 };
@@ -278,11 +277,11 @@ function network(s, name, osCol) {
       g += `<text x="${ax}" y="${ay + 21}" font-size="9" text-anchor="middle" class="mut">${esc(client.replace(/ \(.*\)$/, "").replace(/ Agent$/, ""))}</text>`;
       g += (lvl(ex) !== "ok" ? badge(ax, ay + 37, ex) : "") + `</g>`;
       DETAILS[k] = () => {
-        const rows = toks.map((t) => `<tr><td>${esc(t.label)}</td><td>${when(t.expiresAt)}</td><td>${ago(t.lastUsedAt) ?? "never"}</td></tr>`).join("");
+        const rows = toks.map((t) => `<tr><td>${esc(t.label)}</td><td>${when(t.expiresAt)}</td><td>${ago(t.lastUsedAt) ?? "not recorded"}</td></tr>`).join("");
         return `<h4>${iconSvg("bot", 16)} ${esc(client)} on ${esc(name(sk))}<span class="x">✕</span></h4>
           ${chip(`Access ends ${when(toks[0].expiresAt)} · ${fmt(ex)}`, `var(--${lvl(ex)})`)}
           <table><tr><th>Token</th><th>Expires</th><th>Last used</th></tr>${rows}</table>
-          <div class="why">An agent with an MCP token on ${esc(name(sk))}; device known from ${esc(DEVBY[toks[0].deviceBy] ?? toks[0].deviceBy)}.</div>`;
+          <div class="why">An agent with an MCP token on ${esc(name(sk))}; device known from ${esc(DEVBY[toks[0].deviceBy] ?? toks[0].deviceBy)}. T3 does not record when MCP tokens are used.</div>`;
       };
     });
   }

@@ -77,7 +77,13 @@ T3 records the client's IP, but anything that arrives through `tailscale serve` 
 - `machines`: `{ key, label, node, os, online, server }`: the servers, plus each tailnet device some session comes from
 - `servers`: `{ key, label, url, state: ok|stale|offline|unreported|error, reportedAt?, error?, envLabel?, version? }` (`reportedAt`: when this server was last read)
 - `sessions`: `{ server, device, deviceBy: ip|peer|local|os|activity|none, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, connected, issuedAt, expiresAt, lastUsedAt }`
-- `links`: `{ from, to, toLabel, status, access, expiresAt, lastReachedAt, lastError }`
+- `links`: `{ from, to, toLabel, status, health: ok|stale|unreachable, access, expiresAt, lastReachedAt, lastError }`.
+  T3 keeps `status` "reachable" after a failed attempt, so use `health`: stale means a `lastError` or last reached
+  over 3 days ago.
+- `lastUsedAt` is null for agents and server links: T3 records use only for sessions made from a pairing link, not
+  for MCP (OAuth) clients.
+- A bearer session's IP is where its pairing link was redeemed. Through `tailscale serve` that is `127.0.0.1`, so a
+  loopback IP does not mean the client runs on the server.
 
 ## License
 

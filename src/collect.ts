@@ -20,6 +20,9 @@ export type Link = {
   to: string;
   toLabel: string;
   status: string;
+  /** T3 keeps `status` "reachable" after a failed attempt; health also calls a link stale when it has a lastError
+   * or was last reached over 3 days ago. */
+  health: "ok" | "stale" | "unreachable";
   access: string | null;
   expiresAt: string | null;
   lastReachedAt: string | null;
@@ -41,6 +44,13 @@ export type Report = {
 type Peer = { name: string; host: string; ips: string[]; online: boolean; os: string };
 
 const STALE_MS = 3 * 3600_000;
+const LINK_STALE_MS = 3 * 864e5;
+
+export function linkHealth(l: { status: string; lastReachedAt?: string | null; lastError?: string | null }): Link["health"] {
+  if (l.status !== "reachable") return "unreachable";
+  const reached = l.lastReachedAt ? Date.parse(l.lastReachedAt) : 0;
+  return Date.now() - reached > LINK_STALE_MS || l.lastError ? "stale" : "ok";
+}
 
 export async function sh(argv: string[], timeoutMs = 20_000): Promise<string> {
   const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
@@ -158,6 +168,7 @@ export async function build(config: Config, reports: Map<string, Report>): Promi
         to: lookup.env.get(l.label.toLowerCase()) ?? `?${l.label}`,
         toLabel: l.label,
         status: l.status,
+        health: linkHealth(l),
         access: l.access ?? null,
         expiresAt: l.expiresAt ?? null,
         lastReachedAt: l.lastReachedAt ?? null,
