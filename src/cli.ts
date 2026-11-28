@@ -3,7 +3,7 @@ import { mkdir, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { join } from "node:path";
-import { build, collect, routes, sh, t3Argv, type Report, type Snapshot } from "./collect";
+import { build, collect, droppedLink, report, routes, sh, t3Argv, type Report, type Snapshot } from "./collect";
 import { loadConfig, REPORTS_DIR, SNAPSHOT_PATH, webUrl } from "./config";
 
 const HELP = `t3env: every T3 Code server you run, who is paired, and what expires next.
@@ -33,6 +33,8 @@ export async function writeJson(value: unknown, path: string) {
 }
 
 const days = (iso: string | null) => (iso ? (Date.parse(iso) - Date.now()) / 86_400_000 : Infinity);
+const RECHECK_MS = 90_000;
+
 const stored = () => Bun.file(SNAPSHOT_PATH).json().catch(() => null) as Promise<Snapshot | null>;
 
 /** Reads every reachable server and rewrites the snapshot. A server it cannot reach (off, asleep, or failing)
@@ -44,7 +46,16 @@ async function collectNow(): Promise<Snapshot> {
     const r = (await Bun.file(join(REPORTS_DIR, `${s.key}.json`)).json().catch(() => null)) as Report | null;
     if (r?.server === s.key) known.set(s.key, r);
   }
-  for (const r of await collect(config)) {
+  const fresh = await collect(config);
+  // T3 marks a link unreachable for a minute or two while it reconnects. When a link that was reachable in the
+  // last read drops, read that server again after RECHECK_MS so a blip is not stored as an outage.
+  const dropped = fresh.filter((r) => !r.error && droppedLink(known.get(r.server), r)).map((r) => r.server);
+  if (dropped.length) {
+    await Bun.sleep(RECHECK_MS);
+    for (const { server, route } of await routes(config))
+      if (dropped.includes(server.key)) fresh[fresh.findIndex((r) => r.server === server.key)] = await report(config, server, route === "local");
+  }
+  for (const r of fresh) {
     const prev = known.get(r.server);
     if (r.error && prev) known.set(r.server, { ...prev, error: r.error });
     else {

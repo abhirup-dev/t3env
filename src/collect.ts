@@ -46,6 +46,11 @@ type Peer = { name: string; host: string; ips: string[]; online: boolean; os: st
 const STALE_MS = 3 * 3600_000;
 const LINK_STALE_MS = 3 * 864e5;
 
+/** True when a link that was reachable in the previous read of this server is not reachable now. */
+export function droppedLink(prev: Pick<Report, "links"> | undefined, next: Pick<Report, "links">): boolean {
+  return next.links.some((l) => l.status !== "reachable" && prev?.links.find((p) => p.environmentId === l.environmentId)?.status === "reachable");
+}
+
 export function linkHealth(l: { status: string; lastReachedAt?: string | null; lastError?: string | null }): Link["health"] {
   if (l.status !== "reachable") return "unreachable";
   const reached = l.lastReachedAt ? Date.parse(l.lastReachedAt) : 0;
