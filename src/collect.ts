@@ -5,9 +5,11 @@ export type ServerState = {
   key: string;
   label: string;
   url: string;
-  /** ok: inventoried; offline: Tailscale says the node is off (e.g. the other side of a dual boot);
-   *  unprobed: no ssh route configured; error: online but the inventory failed. */
-  state: "ok" | "offline" | "unprobed" | "error";
+  /** ok: read in the last collection (within STALE_MS); stale: last read is older (shown, with its age);
+   *  offline: no recent report and Tailscale says the node is off (e.g. the other side of a dual boot);
+   *  unreported: never read; error: the last attempt failed (its last good read is still shown). */
+  state: "ok" | "stale" | "offline" | "unreported" | "error";
+  reportedAt?: string;
   error?: string;
   envLabel?: string;
   version?: string;
@@ -25,8 +27,20 @@ export type Link = {
 };
 export type Snapshot = { version: 1; generatedAt: string; machines: Machine[]; servers: ServerState[]; sessions: Session[]; links: Link[] };
 
-type RawLink = { environmentId: string; label: string; status: string; access?: string; expiresAt?: string; lastReachedAt?: string; lastError?: string | null };
+export type RawLink = { environmentId: string; label: string; status: string; access?: string; expiresAt?: string; lastReachedAt?: string; lastError?: string | null };
+/** What one machine sends about its own T3 server: T3's records as T3 printed them (no tokens in them). */
+export type Report = {
+  version: 1;
+  server: string;
+  reportedAt: string;
+  descriptor: { label?: string; serverVersion?: string } | null;
+  sessions: RawSession[];
+  links: RawLink[];
+  error?: string;
+};
 type Peer = { name: string; host: string; ips: string[]; online: boolean; os: string };
+
+const STALE_MS = 3 * 3600_000;
 
 export async function sh(argv: string[], timeoutMs = 20_000): Promise<string> {
   const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
@@ -47,13 +61,48 @@ export async function tailscale(): Promise<{ self: string; peers: Map<string, Pe
   return { self: String(status.Self.DNSName).split(".")[0]!.toLowerCase(), peers };
 }
 
-/** Runs `t3 <args> --json` on a server, here or over ssh. Never pass a command that prints a secret. */
+/** Runs `t3 <args>` on a server, here or over ssh. Never pass a command that prints a secret, except from `pair`. */
 export function t3Argv(server: Server, args: string, local: boolean): string[] {
   const cmd = `${server.t3 ?? '"$HOME"/.local/bin/t3'} ${args}${server.baseDir ? ` --base-dir ${server.baseDir}` : ""}`;
   return local ? ["sh", "-c", cmd] : ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", server.ssh!, cmd];
 }
 
-export async function snapshot(config: Config): Promise<Snapshot> {
+/** How this machine reaches a server: "local", "ssh", or why not (offline per Tailscale, no ssh route). */
+export async function routes(config: Config, onlyLocal = false) {
+  const ts = await tailscale();
+  return config.servers.map((server) => {
+    const node = server.node.toLowerCase();
+    const route = node === ts.self ? "local" : onlyLocal ? "skip" : ts.peers.get(node)?.online === false ? "offline" : server.ssh ? "ssh" : "no-route";
+    return { server, route };
+  });
+}
+
+/** Reads every server this machine can reach. The caller keeps the last good read of the others. */
+export async function collect(config: Config, onlyLocal = false): Promise<Report[]> {
+  const reachable = (await routes(config, onlyLocal)).filter((r) => r.route === "local" || r.route === "ssh");
+  return Promise.all(reachable.map(({ server, route }) => report(config, server, route === "local")));
+}
+
+/** Reads one T3 server: its descriptor, sessions and server-to-server links. */
+export async function report(config: Config, server: Server, local: boolean): Promise<Report> {
+  const base: Report = { version: 1, server: server.key, reportedAt: new Date().toISOString(), descriptor: null, sessions: [], links: [] };
+  try {
+    const [descriptor, sessions, links] = await Promise.all([
+      fetch(webUrl(config, server) + ".well-known/t3/environment", { signal: AbortSignal.timeout(8_000) })
+        .then((r) => r.json() as Promise<any>)
+        .then((d) => ({ label: d.label, serverVersion: d.serverVersion }))
+        .catch(() => null),
+      sh(t3Argv(server, "auth session list --json", local)).then((o) => JSON.parse(o) as RawSession[]),
+      sh(t3Argv(server, "environment list --json", local)).then((o) => JSON.parse(o) as RawLink[]),
+    ]);
+    return { ...base, descriptor, sessions, links };
+  } catch (err) {
+    return { ...base, error: String((err as Error).message ?? err) };
+  }
+}
+
+/** Merges the latest report from each server into one snapshot, naming devices with this machine's Tailscale. */
+export async function build(config: Config, reports: Map<string, Report>): Promise<Snapshot> {
   const ts = await tailscale();
   const node = (n: string) => n.toLowerCase();
   // Servers come from the config; every other tailnet device is a possible client, named by Tailscale unless the
@@ -69,24 +118,21 @@ export async function snapshot(config: Config): Promise<Snapshot> {
     return { key: m.key, label: m.label, node: m.node, os: peer?.os || null, online: peer ? peer.online : null, server: m.server };
   });
 
-  const raw = await Promise.all(
-    config.servers.map(async (server) => {
-      const state: ServerState = { key: server.key, label: server.label, url: webUrl(config, server), state: "ok" };
-      const local = node(server.node) === ts.self;
-      if (!local && ts.peers.get(node(server.node))?.online === false) return { state: { ...state, state: "offline" as const }, sessions: [], links: [] };
-      if (!local && !server.ssh) return { state: { ...state, state: "unprobed" as const }, sessions: [], links: [] };
-      try {
-        const [descriptor, sessions, links] = await Promise.all([
-          fetch(state.url + ".well-known/t3/environment", { signal: AbortSignal.timeout(8_000) }).then((r) => r.json() as Promise<any>),
-          sh(t3Argv(server, "auth session list --json", local)).then((o) => JSON.parse(o) as RawSession[]),
-          sh(t3Argv(server, "environment list --json", local)).then((o) => JSON.parse(o) as RawLink[]),
-        ]);
-        return { state: { ...state, envLabel: descriptor.label, version: descriptor.serverVersion }, sessions, links };
-      } catch (err) {
-        return { state: { ...state, state: "error" as const, error: String((err as Error).message ?? err) }, sessions: [], links: [] };
-      }
-    }),
-  );
+  const states: ServerState[] = config.servers.map((server) => {
+    const r = reports.get(server.key);
+    const state: ServerState = { key: server.key, label: server.label, url: webUrl(config, server), state: "ok" };
+    const online = ts.peers.get(node(server.node))?.online;
+    if (!r) return { ...state, state: online === false ? "offline" : "unreported" };
+    const fresh = Date.now() - Date.parse(r.reportedAt) < STALE_MS;
+    return {
+      ...state,
+      state: r.error ? "error" : fresh ? "ok" : online === false ? "offline" : "stale",
+      reportedAt: r.reportedAt,
+      ...(r.error ? { error: r.error } : {}),
+      ...(r.descriptor?.label ? { envLabel: r.descriptor.label } : {}),
+      ...(r.descriptor?.serverVersion ? { version: r.descriptor.serverVersion } : {}),
+    };
+  });
 
   const lookup: Lookup = { ip: new Map(), env: new Map(), os: new Map() };
   for (const m of all) {
@@ -94,20 +140,21 @@ export async function snapshot(config: Config): Promise<Snapshot> {
     lookup.env.set(node(m.node), m.key);
     if (m.os) lookup.os.set(m.os.toLowerCase(), [...(lookup.os.get(m.os.toLowerCase()) ?? []), m.key]);
   }
-  for (const r of raw) if (r.state.envLabel) lookup.env.set(r.state.envLabel.toLowerCase(), r.state.key);
+  for (const s of states) if (s.envLabel) lookup.env.set(s.envLabel.toLowerCase(), s.key);
 
-  const sessions = byActivity(raw.flatMap((r) => classify(r.state.key, r.sessions, lookup)));
+  const used = [...reports.values()].filter((r) => config.servers.some((s) => s.key === r.server));
+  const sessions = byActivity(used.flatMap((r) => classify(r.server, r.sessions, lookup)));
   const seen = new Set(sessions.map((s) => s.device));
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
     // the servers, plus only the tailnet devices some session comes from
     machines: all.filter((m) => m.server || seen.has(m.key)),
-    servers: raw.map((r) => r.state),
+    servers: states,
     sessions,
-    links: raw.flatMap((r) =>
+    links: used.flatMap((r) =>
       r.links.map((l) => ({
-        from: r.state.key,
+        from: r.server,
         to: lookup.env.get(l.label.toLowerCase()) ?? `?${l.label}`,
         toLabel: l.label,
         status: l.status,

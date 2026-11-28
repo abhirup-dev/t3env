@@ -1,68 +1,72 @@
-import { writeSnapshot } from "./cli";
-import { snapshot, type Snapshot } from "./collect";
-import { SNAPSHOT_PATH, type Config } from "./config";
+import { writeJson } from "./cli";
+import type { Snapshot } from "./collect";
+import { SNAPSHOT_PATH } from "./config";
 import overview from "./overview.html" with { type: "text" };
 import page from "./page.html" with { type: "text" };
 
-type State = { snapshot: Snapshot | null; refreshing: boolean; lastError: string | null; source?: string };
+type Api = { snapshot: Snapshot | null; lastError: string | null };
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const html = (body: unknown) => new Response(body as string, { headers: { "content-type": "text/html; charset=utf-8" } });
 
-/** Where snapshots come from: collected here, or pulled from another t3env's /api/snapshot. */
-type Source = { refresh: () => Promise<void>; forward?: () => Promise<void> };
+/** On the collecting machine: hands out the stored snapshot, read-only. No dashboard, no collection. */
+export function share(opts: { port: number; host: string }) {
+  Bun.serve({
+    hostname: opts.host,
+    port: opts.port,
+    routes: {
+      "/api/snapshot": async () => {
+        const snapshot = (await Bun.file(SNAPSHOT_PATH).json().catch(() => null)) as Snapshot | null;
+        return json({ snapshot, lastError: snapshot ? null : `nothing collected yet (${SNAPSHOT_PATH})` } satisfies Api);
+      },
+    },
+    fetch: () => new Response("not found", { status: 404 }),
+  });
+  console.log(`t3env sharing ${SNAPSHOT_PATH} at http://${opts.host}:${opts.port}/api/snapshot`);
+}
 
-/** Dashboard (/), the overview diagram (/overview) and the latest snapshot (/api/snapshot).
- *  Collect mode needs a config and the ssh routes; pull mode (`from`) only needs the other t3env's URL. */
-export async function serve(opts: { config?: Config; from?: string; port: number; everySec: number; host: string }) {
+/** The dashboard (/, /overview). It fetches the collector's snapshot when a page asks for it (at most once per
+ *  `cacheSec`), and keeps the last copy to show while the collector is asleep. */
+export async function serve(opts: { from: string; port: number; host: string; cacheSec: number }) {
+  const from = opts.from.replace(/\/$/, "");
   let latest: Snapshot | null = await Bun.file(SNAPSHOT_PATH).json().catch(() => null);
-  let running: Promise<void> | null = null;
+  let fetchedAt = 0;
   let lastError: string | null = null;
+  let inflight: Promise<void> | null = null;
 
-  const keep = async (snap: Snapshot | null) => {
-    if (!snap) throw new Error("source has no snapshot yet");
-    latest = snap;
-    lastError = null;
-    await writeSnapshot(snap);
-  };
-  const base = opts.from?.replace(/\/$/, "");
-  const pull = async (method = "GET") => {
-    const res = await fetch(`${base}/api/${method === "POST" ? "refresh" : "snapshot"}`, { method, signal: AbortSignal.timeout(120_000) });
-    if (!res.ok) throw new Error(`${base}: HTTP ${res.status}`);
-    const body = (await res.json()) as State;
-    await keep(body.snapshot);
-    if (body.lastError) lastError = `source: ${body.lastError}`;
-  };
-  const source: Source = base
-    ? { refresh: () => pull(), forward: () => pull("POST") }
-    : { refresh: async () => keep(await snapshot(opts.config!)) };
-
-  const run = (fn: () => Promise<void>) =>
-    (running ??= fn()
-      .catch((err) => {
-        lastError = String(err?.message ?? err);
-        console.error(`t3env refresh: ${lastError}`);
+  const pull = () =>
+    (inflight ??= fetch(`${from}/api/snapshot`, { signal: AbortSignal.timeout(8_000) })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = (await res.json()) as Api;
+        if (!body.snapshot) throw new Error(body.lastError ?? "no snapshot");
+        if (body.snapshot.generatedAt !== latest?.generatedAt) await writeJson(body.snapshot, SNAPSHOT_PATH);
+        latest = body.snapshot;
+        lastError = null;
+        fetchedAt = Date.now();
       })
-      .finally(() => (running = null)));
+      .catch((err) => {
+        lastError = `collector unreachable (${String(err?.message ?? err)}); showing the last copy`;
+      })
+      .finally(() => (inflight = null)));
 
-  run(source.refresh);
-  setInterval(() => run(source.refresh), opts.everySec * 1000);
-
-  const html = (body: unknown) => new Response(body as string, { headers: { "content-type": "text/html; charset=utf-8" } });
-  const state = (): State => ({ snapshot: latest, refreshing: !!running, lastError, ...(base ? { source: base } : {}) });
-  const json = (body: unknown) => Response.json(body, { headers: { "cache-control": "no-store" } });
   Bun.serve({
     hostname: opts.host,
     port: opts.port,
     routes: {
       "/": html(page),
       "/overview": html(overview),
-      "/api/snapshot": () => json(state()),
+      "/api/snapshot": async () => {
+        if (Date.now() - fetchedAt > opts.cacheSec * 1000) await pull();
+        return json({ snapshot: latest, lastError } satisfies Api);
+      },
       "/api/refresh": {
         POST: async () => {
-          await run(source.forward ?? source.refresh);
-          return json(state());
+          await pull();
+          return json({ snapshot: latest, lastError } satisfies Api);
         },
       },
     },
     fetch: () => new Response("not found", { status: 404 }),
   });
-  console.log(`t3env on http://${opts.host}:${opts.port}/ (${base ? `pulling ${base}` : "collecting"} every ${opts.everySec}s)`);
+  console.log(`t3env dashboard on http://${opts.host}:${opts.port}/ (data from ${from})`);
 }
