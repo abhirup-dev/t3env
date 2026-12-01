@@ -26,6 +26,11 @@ test("OS picks the device only when one machine has it", () => {
   expect(one(s("bearer-access-token", { ipAddress: "127.0.0.1", os: "Android", deviceType: "mobile" }))).toMatchObject({ device: "?Android", deviceBy: "none", kind: "mobile-app" });
 });
 
+test("a DPoP token is the desktop app unless the client is mobile", () => {
+  expect(one(s("dpop-access-token", { ipAddress: "127.0.0.1", os: "macOS" }))).toMatchObject({ kind: "desktop-app", client: "T3 desktop app" });
+  expect(one(s("dpop-access-token", { ipAddress: "127.0.0.1", deviceType: "mobile", os: "Android", label: "Oppo T3 app" }))).toMatchObject({ kind: "mobile-app", client: "T3 Android app" });
+});
+
 test("agents on the server itself and unlabeled proxy tokens", () => {
   expect(one(s("bearer-access-token", { ipAddress: "127.0.0.1", label: "mcporter (t3)" }, "mcp-client"))).toEqual({ device: "vps", deviceBy: "local", kind: "agent", client: "mcporter (t3)" });
   expect(one(s("bearer-access-token", { ipAddress: "100.0.0.2", label: "Hermes Agent", deviceType: "bot" }, "mcp-client"))).toEqual({ device: "vps", deviceBy: "ip", kind: "agent", client: "Hermes Agent" });
@@ -33,7 +38,7 @@ test("agents on the server itself and unlabeled proxy tokens", () => {
 });
 
 test("an unknown session takes the device of a same-kind session used at the same moment", () => {
-  const base = { kind: "mobile-app" as const, client: "T3 Android app", label: null, method: "bearer-access-token", sessionId: "x", connected: false, issuedAt: null, expiresAt: null };
+  const base = { kind: "mobile-app" as const, client: "T3 Android app", label: null, method: "bearer-access-token", sessionId: "x", issuedAt: null, expiresAt: null };
   const out = byActivity([
     { ...base, server: "mac", device: "phone", deviceBy: "ip", lastUsedAt: "2026-11-28T08:51:32.360Z" },
     { ...base, server: "vps", device: "?Android", deviceBy: "none", lastUsedAt: "2026-11-28T08:51:31.470Z" },

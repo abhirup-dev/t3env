@@ -76,7 +76,7 @@ T3 records the client's IP, but anything that arrives through `tailscale serve` 
 
 - `machines`: `{ key, label, node, os, online, server }`: the servers, plus each tailnet device some session comes from
 - `servers`: `{ key, label, url, state: ok|stale|offline|unreported|error, reportedAt?, error?, envLabel?, version? }` (`reportedAt`: when this server was last read)
-- `sessions`: `{ server, device, deviceBy: ip|peer|local|os|activity|none, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, connected, issuedAt, expiresAt, lastUsedAt }`
+- `sessions`: `{ server, device, deviceBy: ip|peer|local|os|activity|none, kind: browser|desktop-app|mobile-app|peer|agent|token, client, label, method, sessionId, issuedAt, expiresAt, lastUsedAt }`. There is no live "connected" flag: `t3 auth session list` runs outside the server and always reports false, so `lastUsedAt` is the best signal.
 - `links`: `{ from, to, toLabel, status, health: ok|stale|unreachable, access, expiresAt, lastReachedAt, lastError }`.
   T3 keeps `status` "reachable" after a failed attempt, so use `health`: stale means a `lastError` or last reached
   over 3 days ago. T3 also reports a link unreachable for a minute or two while it reconnects, so when a link that

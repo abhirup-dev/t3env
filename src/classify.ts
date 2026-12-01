@@ -5,7 +5,6 @@ export type RawSession = {
   method: string;
   subject?: string;
   client?: { label?: string | null; ipAddress?: string; userAgent?: string; deviceType?: string; os?: string | null; browser?: string | null };
-  connected?: boolean;
   issuedAt?: string;
   expiresAt?: string;
   lastConnectedAt?: string;
@@ -26,7 +25,7 @@ export type Session = {
   label: string | null;
   method: string;
   sessionId: string;
-  connected: boolean;
+  // No `connected`: `t3 auth session list` runs outside the server, so T3 always reports it false there.
   issuedAt: string | null;
   expiresAt: string | null;
   lastUsedAt: string | null;
@@ -49,8 +48,9 @@ export function kindOf(s: RawSession): { kind: Kind; client: string } {
   const label = c.label ?? null;
   if (s.method === "browser-session-cookie") return { kind: "browser", client: c.browser ?? "Browser" };
   if (label?.startsWith(PEER)) return { kind: "peer", client: "T3 server link" };
-  if (c.browser === "Electron" || s.method === "dpop-access-token") return { kind: "desktop-app", client: "T3 desktop app" };
+  // Mobile first: newer Android app sessions also use DPoP tokens.
   if (c.deviceType === "mobile" || /android|ios/i.test(c.os ?? "")) return { kind: "mobile-app", client: `T3 ${c.os ?? "mobile"} app` };
+  if (c.browser === "Electron" || s.method === "dpop-access-token") return { kind: "desktop-app", client: "T3 desktop app" };
   if (s.subject === "mcp-client" || c.deviceType === "bot") return { kind: "agent", client: label ?? "agent" };
   return { kind: "token", client: label ?? "unlabeled token" };
 }
@@ -83,7 +83,6 @@ export function classify(server: string, raw: RawSession[], lookup: Lookup): Ses
     label: s.client?.label ?? null,
     method: s.method,
     sessionId: s.sessionId,
-    connected: !!s.connected,
     issuedAt: s.issuedAt ?? null,
     expiresAt: s.expiresAt ?? null,
     lastUsedAt: s.lastConnectedAt ?? null,
