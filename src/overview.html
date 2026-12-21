@@ -136,15 +136,18 @@ const DEVBY = { ip: "its Tailscale IP", os: "its OS (a guess)", activity: "timin
 
 function lanes(s, name, col) {
   const VIEW = new Set(["browser", "desktop-app", "mobile-app", "token"]);
+  // An inbox agent is a way you reach the server too (you answer, it posts into threads), so it gets a lane mark.
+  const isInbox = (x) => x.kind === "agent" && agentIcon(x.client) === "inbox";
   const clientOf = (x) => {
     if (x.kind === "token" || x.device.startsWith("?")) return { key: "unknown", name: "Unidentified token", type: "token", icon: "unknown" };
     const dn = name(x.device);
+    if (isInbox(x)) return { key: x.device + "/inbox", name: `${dn} · ${x.client}`, type: "inbox", icon: "inbox" };
     if (x.kind === "desktop-app") return { key: x.device + "/desktop", name: `${dn} · T3 desktop`, type: "app", icon: "laptop" };
     if (x.kind === "mobile-app") return { key: x.device + "/app", name: `${dn} · T3 app`, type: "app", icon: "android" };
     return { key: x.device + "/" + x.client, name: `${dn} · ${x.client}`, type: "browser", icon: /firefox/i.test(x.client) ? "firefox" : "chrome" };
   };
   const conns = new Map();
-  for (const x of s.sessions.filter((x) => VIEW.has(x.kind))) {
+  for (const x of s.sessions.filter((x) => VIEW.has(x.kind) || isInbox(x))) {
     const c = clientOf(x), k = `v:${c.key}@${x.server}`;
     if (!conns.has(k)) conns.set(k, { ...c, k, dev: x.device, server: x.server, tokens: [] });
     conns.get(k).tokens.push(x);
@@ -154,7 +157,8 @@ function lanes(s, name, col) {
     c.tokens.sort((a, b) => days(b.expiresAt) - days(a.expiresAt));
     c.left = days(c.tokens[0].expiresAt);
     c.lastUsed = c.tokens.map((t) => t.lastUsedAt).filter(Boolean).sort().pop() ?? null;
-    c.idle = !c.lastUsed || (NOW - Date.parse(c.lastUsed)) / 864e5 > 7;
+    // T3 does not record when MCP tokens are used, so an inbox is never counted as unused.
+    c.idle = c.type !== "inbox" && (!c.lastUsed || (NOW - Date.parse(c.lastUsed)) / 864e5 > 7);
     c.col = col[c.dev] ?? "#9aa0a6";
   }
   const n = (k) => all.filter((c) => lvl(c.left) === k).length;
@@ -165,7 +169,7 @@ function lanes(s, name, col) {
   document.getElementById("vkey").innerHTML = [
     ...devs.map((d) => `<span><i style="background:${col[d]}"></i>${esc(name(d))}</span>`),
     `<span>${iconSvg("laptop")}T3 desktop app</span>`, `<span>${iconSvg("android")}T3 Android app</span>`,
-    `<span>${iconSvg("chrome")}Chrome</span>`, `<span>${iconSvg("firefox")}Firefox</span>`,
+    `<span>${iconSvg("chrome")}Chrome</span>`, `<span>${iconSvg("firefox")}Firefox</span>`, `<span>${iconSvg("inbox")}Inbox</span>`,
     `<span><svg width="14" height="14" viewBox="-15 -15 30 30"><circle r="11.5" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-dasharray="3 2.5"/></svg>unidentified</span>`,
     `<span>faded = fine · click any mark</span>`,
   ].join("");
@@ -208,7 +212,7 @@ function lanes(s, name, col) {
 
   for (const c of all) DETAILS[c.k] = () => {
     const L = lvl(c.left), sv = name(c.server), used = c.lastUsed ? (NOW - Date.parse(c.lastUsed)) / 864e5 : null;
-    const works = used === null ? ["Never used", "var(--muted)"] : used < 1 ? [`Working · used ${ago(c.lastUsed)}`, "var(--ok)"] : used < 7 ? [`Used ${ago(c.lastUsed)}`, "var(--ok)"] : [`Idle · last used ${ago(c.lastUsed)}`, "var(--warn)"];
+    const works = c.type === "inbox" ? ["Use not recorded (MCP token)", "var(--muted)"] : used === null ? ["Never used", "var(--muted)"] : used < 1 ? [`Working · used ${ago(c.lastUsed)}`, "var(--ok)"] : used < 7 ? [`Used ${ago(c.lastUsed)}`, "var(--ok)"] : [`Idle · last used ${ago(c.lastUsed)}`, "var(--warn)"];
     const rows = c.tokens.map((t, i) => `<tr><td>${t.label ? esc(t.label) : "<i>unlabeled</i>"}${i === 0 && c.tokens.length > 1 ? " <b>· counts</b>" : ""}</td><td>${when(t.expiresAt)}</td><td>${ago(t.lastUsedAt) ?? "never"}</td></tr>`).join("");
     return `<h4>${iconSvg(c.icon, 16)} ${esc(c.name)} → ${esc(sv)}<span class="x">✕</span></h4>
       ${chip(works[0], works[1])}${chip(`Access ends ${when(c.tokens[0].expiresAt)} · ${fmt(c.left)}`, `var(--${L})`)}
