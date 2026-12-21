@@ -1,4 +1,4 @@
-import { byActivity, classify, type Lookup, type RawSession, type Session } from "./classify";
+import { byActivity, classify, presentOf, type Lookup, type RawSession, type Session, type View } from "./classify";
 import { webUrl, type Config, type Server } from "./config";
 
 export type ServerState = {
@@ -28,7 +28,7 @@ export type Link = {
   lastReachedAt: string | null;
   lastError: string | null;
 };
-export type Snapshot = { version: 1; generatedAt: string; machines: Machine[]; servers: ServerState[]; sessions: Session[]; links: Link[] };
+export type Snapshot = { version: 1; generatedAt: string; machines: Machine[]; servers: ServerState[]; sessions: (Session & { view?: View })[]; links: Link[] };
 
 export type RawLink = { environmentId: string; label: string; status: string; access?: string; expiresAt?: string; lastReachedAt?: string; lastError?: string | null };
 /** What one machine sends about its own T3 server: T3's records as T3 printed them (no tokens in them). */
@@ -158,7 +158,7 @@ export async function build(config: Config, reports: Map<string, Report>): Promi
   for (const s of states) if (s.envLabel) lookup.env.set(s.envLabel.toLowerCase(), s.key);
 
   const used = [...reports.values()].filter((r) => config.servers.some((s) => s.key === r.server));
-  const sessions = byActivity(used.flatMap((r) => classify(r.server, r.sessions, lookup)));
+  const sessions = byActivity(used.flatMap((r) => classify(r.server, r.sessions, lookup))).map((s) => ({ ...s, view: presentOf(s) }));
   const seen = new Set(sessions.map((s) => s.device));
   return {
     version: 1,

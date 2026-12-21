@@ -80,7 +80,8 @@ function daysBadge(iso) {
   const cls = d <= 2 ? "bad" : d <= 7 ? "warn" : "ok";
   return `<span class="days ${cls}">${d < 0 ? "expired" : d < 1 ? Math.max(1, Math.round(d * 24)) + "h" : Math.floor(d) + "d"}</span>`;
 }
-const KIND = { browser: "browser", "desktop-app": "app", "mobile-app": "app", peer: "T3 link", agent: "agent", token: "token" };
+// The short tag per session comes from the server: view.tag (presentOf() in classify.ts).
+const tagOf = (x) => x.view?.tag ?? x.kind;
 
 function render({ snapshot: s, refreshing, lastError }) {
   if (!s) { $("meta").textContent = refreshing ? "collecting the first snapshot…" : `no snapshot yet${lastError ? ": " + lastError : ""}`; return; }
@@ -111,7 +112,7 @@ function render({ snapshot: s, refreshing, lastError }) {
         const sub = g.label && g.label !== g.client ? `<span class="sub">${esc(g.label)}</span>` : "";
         const tip = `${g.label ?? "unlabeled"} · ${g.method}\nlast used ${when(g.lastUsedAt)}\nexpires ${when(g.soonest)}\ndevice from ${g.deviceBy}${g.count > 1 ? `\n${g.count} sessions` : ""}`;
         return `<div class="chip ${["os", "local", "activity"].includes(g.deviceBy) ? "inferred" : ""}" title="${esc(tip)}">
-          <span class="name"><span class="kind">${KIND[g.kind]}</span> ${esc(g.client)}${g.count > 1 ? ` ×${g.count}` : ""} ${sub}</span>${daysBadge(g.soonest)}</div>`;
+          <span class="name"><span class="kind">${esc(tagOf(g))}</span> ${esc(g.client)}${g.count > 1 ? ` ×${g.count}` : ""} ${sub}</span>${daysBadge(g.soonest)}</div>`;
       }).join("");
       return `<td class="${dev === sv.key ? "self" : ""}"><div class="chips">${chips || '<span class="empty">—</span>'}</div></td>`;
     }).join("");

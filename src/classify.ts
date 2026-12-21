@@ -89,6 +89,64 @@ export function classify(server: string, raw: RawSession[], lookup: Lookup): Ses
   }));
 }
 
+// ---------- presentation: how a session is drawn, decided once for every page ----------
+
+/** What the dashboard calls it. Presentation only: `kind` stays as it is (device inference and t3o's alerts key on it). */
+export type Family = "browser" | "desktop-app" | "mobile-app" | "inbox" | "agent" | "peer" | "token";
+/** Keys of the page's ICON map. */
+export type Icon = "chrome" | "firefox" | "android" | "laptop" | "bot" | "inbox" | "unknown";
+
+export type View = {
+  family: Family;
+  /** null: drawn as a link arrow, not an icon (T3 server links). */
+  icon: Icon | null;
+  /** Legend text for `icon`. */
+  legend: string | null;
+  /** Short tag in the table page. */
+  tag: string;
+  /** On the "who can view which server" lanes. */
+  lane: boolean;
+  /** Lane mark key: sessions sharing it are one mark. "unknown" for anything whose device is unknown. */
+  laneKey: string | null;
+  /** Lane mark name, after "<device> · " (or alone when laneKey is "unknown"). */
+  laneName: string | null;
+};
+
+type Rule = { when: (s: Session) => boolean; view: (s: Session) => Omit<View, "laneKey"> & { laneSuffix?: string } };
+
+/** First match wins. A new kind of client (another Android app, another inbox) is one rule here plus a test. */
+const RULES: Rule[] = [
+  { when: (s) => s.kind === "agent" && /plannotator/i.test(s.client),
+    view: (s) => ({ family: "inbox", icon: "inbox", legend: "Inbox", tag: "inbox", lane: true, laneName: s.client, laneSuffix: "inbox" }) },
+  { when: (s) => s.kind === "agent", view: () => ({ family: "agent", icon: "bot", legend: "agent", tag: "agent", lane: false, laneName: null }) },
+  { when: (s) => s.kind === "peer", view: () => ({ family: "peer", icon: null, legend: null, tag: "T3 link", lane: false, laneName: null }) },
+  { when: (s) => s.kind === "token", view: () => ({ family: "token", icon: "unknown", legend: "unidentified", tag: "token", lane: true, laneName: null }) },
+  { when: (s) => s.kind === "desktop-app",
+    view: () => ({ family: "desktop-app", icon: "laptop", legend: "T3 desktop app", tag: "app", lane: true, laneName: "T3 desktop", laneSuffix: "desktop" }) },
+  { when: (s) => s.kind === "mobile-app",
+    view: () => ({ family: "mobile-app", icon: "android", legend: "T3 Android app", tag: "app", lane: true, laneName: "T3 app", laneSuffix: "app" }) },
+  { when: (s) => /firefox/i.test(s.client),
+    view: (s) => ({ family: "browser", icon: "firefox", legend: "Firefox", tag: "browser", lane: true, laneName: s.client, laneSuffix: s.client }) },
+  { when: () => true,
+    view: (s) => ({ family: "browser", icon: "chrome", legend: "Chrome", tag: "browser", lane: true, laneName: s.client, laneSuffix: s.client }) },
+];
+
+export function presentOf(s: Session): View {
+  const { laneSuffix, ...v } = RULES.find((r) => r.when(s))!.view(s);
+  if (!v.lane) return { ...v, laneKey: null };
+  // On the lanes every session from an unknown device shares one "Unidentified token" mark, drawn as a token.
+  // Its own icon stays: an inbox there still shows its envelope on the right.
+  if (v.family === "token" || s.device.startsWith("?")) return { ...v, laneKey: "unknown", laneName: "Unidentified token" };
+  // A lane rule without a suffix still gets a key of its own, never "<device>/undefined".
+  return { ...v, laneKey: `${s.device}/${laneSuffix ?? s.client}` };
+}
+
+/** Adds `view` to every session. Run after byActivity (the lane key needs the final device), and again when
+ *  serving, so a snapshot from an older collector gets the current presentation. */
+export function withViews<T extends { sessions: Session[] }>(snap: T): T & { sessions: (Session & { view: View })[] } {
+  return { ...snap, sessions: snap.sessions.map((s) => ({ ...s, view: presentOf(s) })) };
+}
+
 /** A client polling several servers touches them within seconds: give an unknown session the device of an
  *  identified session of the same kind used at (nearly) the same moment, if exactly one device matches. */
 export function byActivity(sessions: Session[], windowMs = 5_000): Session[] {

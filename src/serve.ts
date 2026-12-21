@@ -1,4 +1,5 @@
 import { writeJson } from "./cli";
+import { withViews } from "./classify";
 import type { Snapshot } from "./collect";
 import { SNAPSHOT_PATH } from "./config";
 import overview from "./overview.html" with { type: "text" };
@@ -16,7 +17,7 @@ export function share(opts: { port: number; host: string }) {
     routes: {
       "/api/snapshot": async () => {
         const snapshot = (await Bun.file(SNAPSHOT_PATH).json().catch(() => null)) as Snapshot | null;
-        return json({ snapshot, lastError: snapshot ? null : `nothing collected yet (${SNAPSHOT_PATH})` } satisfies Api);
+        return json({ snapshot: snapshot && withViews(snapshot), lastError: snapshot ? null : `nothing collected yet (${SNAPSHOT_PATH})` } satisfies Api);
       },
     },
     fetch: () => new Response("not found", { status: 404 }),
@@ -57,12 +58,12 @@ export async function serve(opts: { from: string; port: number; host: string; ca
       "/overview": html(overview),
       "/api/snapshot": async () => {
         if (Date.now() - fetchedAt > opts.cacheSec * 1000) await pull();
-        return json({ snapshot: latest, lastError } satisfies Api);
+        return json({ snapshot: latest && withViews(latest), lastError } satisfies Api);
       },
       "/api/refresh": {
         POST: async () => {
           await pull();
-          return json({ snapshot: latest, lastError } satisfies Api);
+          return json({ snapshot: latest && withViews(latest), lastError } satisfies Api);
         },
       },
     },

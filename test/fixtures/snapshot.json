@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-21T12:00:00Z",
+  "machines": [
+    { "key": "mac", "label": "Mac", "node": "mac", "os": "macOS", "online": true, "server": true },
+    { "key": "vps", "label": "VPS", "node": "vps", "os": "linux", "online": true, "server": true },
+    { "key": "phone", "label": "Phone", "node": "phone", "os": "android", "online": true, "server": false },
+    { "key": "tablet", "label": "Tablet", "node": "tablet", "os": "android", "online": false, "server": false }
+  ],
+  "servers": [
+    { "key": "mac", "label": "Mac", "state": "ok", "url": "x", "reportedAt": "2026-12-21T12:00:00Z" },
+    { "key": "vps", "label": "VPS", "state": "ok", "url": "x", "reportedAt": "2026-12-21T12:00:00Z" }
+  ],
+  "links": [
+    {
+      "from": "mac",
+      "to": "vps",
+      "toLabel": "vps",
+      "status": "connected",
+      "health": "ok",
+      "access": "full-access",
+      "expiresAt": "2027-01-10T00:00:00Z",
+      "lastReachedAt": "2026-12-21T11:59:00Z",
+      "lastError": null
+    }
+  ],
+  "sessions": [
+    {
+      "server": "mac",
+      "device": "mac",
+      "deviceBy": "local",
+      "kind": "agent",
+      "client": "Plannotator T3 Code",
+      "label": "Plannotator T3 Code",
+      "method": "bearer-access-token",
+      "sessionId": "fx-plannotator",
+      "issuedAt": "2026-12-01T09:00:00Z",
+      "expiresAt": "2027-01-15T00:00:00Z",
+      "lastUsedAt": "2026-12-21T11:58:00Z"
+    },
+    {
+      "server": "vps",
+      "device": "vps",
+      "deviceBy": "local",
+      "kind": "agent",
+      "client": "mcporter (t3)",
+      "label": "mcporter (t3)",
+      "method": "bearer-access-token",
+      "sessionId": "fx-mcporter",
+      "issuedAt": "2026-12-10T09:00:00Z",
+      "expiresAt": "2027-01-15T00:00:00Z",
+      "lastUsedAt": "2026-12-21T10:30:00Z"
+    },
+    {
+      "server": "vps",
+      "device": "mac",
+      "deviceBy": "ip",
+      "kind": "browser",
+      "client": "Firefox",
+      "label": null,
+      "method": "browser-session-cookie",
+      "sessionId": "fx-firefox",
+      "issuedAt": "2026-12-20T08:00:00Z",
+      "expiresAt": "2026-12-22T12:00:00Z",
+      "lastUsedAt": "2026-12-21T11:45:00Z"
+    },
+    {
+      "server": "mac",
+      "device": "phone",
+      "deviceBy": "os",
+      "kind": "mobile-app",
+      "client": "T3 Android app",
+      "label": "Pixel T3 app",
+      "method": "dpop-access-token",
+      "sessionId": "fx-phone",
+      "issuedAt": "2026-11-30T08:00:00Z",
+      "expiresAt": "2027-01-15T00:00:00Z",
+      "lastUsedAt": "2026-12-21T09:15:00Z"
+    },
+    {
+      "server": "vps",
+      "device": "tablet",
+      "deviceBy": "os",
+      "kind": "mobile-app",
+      "client": "T3 Android app",
+      "label": "Tab T3 app",
+      "method": "dpop-access-token",
+      "sessionId": "fx-tablet",
+      "issuedAt": "2026-11-20T08:00:00Z",
+      "expiresAt": "2027-01-15T00:00:00Z",
+      "lastUsedAt": "2026-12-19T18:00:00Z"
+    },
+    {
+      "server": "vps",
+      "device": "?",
+      "deviceBy": "none",
+      "kind": "token",
+      "client": "unlabeled token",
+      "label": null,
+      "method": "bearer-access-token",
+      "sessionId": "fx-unlabeled",
+      "issuedAt": "2026-12-05T08:00:00Z",
+      "expiresAt": "2027-01-15T00:00:00Z",
+      "lastUsedAt": null
+    }
+  ]
+}
